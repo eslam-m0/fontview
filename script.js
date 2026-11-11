@@ -51,14 +51,14 @@ document.addEventListener('DOMContentLoaded', () => {
             previewLabel: "Preview Text:", searchLabel: "Search Fonts:", clear: "Clear All",
             size: "Size:", spacing: "Space:", height: "Line:", textCol: "Text", bgCol: "Bg",
             placeholder: "Type something...", searchPlaceholder: "Search by name...", loading: "Loading more...",
-            favBtn: "⭐ Favorites", exportFav: "📥 Export Favs", installApp: "Install App 📱", favTitle: "Favorites ⭐"
+            favBtn: "⭐ Favorites", exportFav: "📥 Export Favs", installApp: "Install App 📱", favTitle: "Favorites ⭐", installFont: "⬇ Install", installAllFavs: "💻 Install all favorites", woffNote: "WOFF/WOFF2 can't be installed on the system"
         },
         ar: {
             folderBtn: "اختر المجلد", noFiles: "لم يتم الاختيار", filesSelected: "ملف",
             previewLabel: "نص المعاينة:", searchLabel: "البحث:", clear: "مسح الكل",
             size: "الحجم:", spacing: "التباعد:", height: "السطر:", textCol: "النص", bgCol: "الخلفية",
             placeholder: "اكتب شيئاً...", searchPlaceholder: "ابحث بالاسم...", loading: "جاري التحميل...",
-            favBtn: "⭐ المفضلة", exportFav: "📥 التصدير", installApp: "تثبيت التطبيق 📱", favTitle: "المفضلة ⭐"
+            favBtn: "⭐ المفضلة", exportFav: "📥 التصدير", installApp: "تثبيت التطبيق 📱", favTitle: "المفضلة ⭐", installFont: "⬇ تثبيت", installAllFavs: "💻 تثبيت كل المفضلة", woffNote: "خطوط WOFF/WOFF2 لا يمكن تثبيتها على النظام"
         }
     };
 
@@ -72,6 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
     
     const fontSafeNameMap = new Map(); 
     const fontFileNameMap = new Map(); // لحفظ اسم الملف الأصلي بالامتداد
+    const fontFileByFamily = new Map(); // safeFontFamily -> File (للتثبيت)
 
     // تحميل المفضلة من ذاكرة المتصفح (Persistence)
     let savedFavs = localStorage.getItem('fontview_favorites');
@@ -113,6 +114,8 @@ document.addEventListener('DOMContentLoaded', () => {
         openFavBtn.textContent = dict[currentLang].favBtn;
         document.getElementById('lblSidebarTitle').textContent = dict[currentLang].favTitle;
         installAppBtn.textContent = dict[currentLang].installApp;
+        document.getElementById('installAllFavsBtn').textContent = dict[currentLang].installAllFavs;
+        document.querySelectorAll('.install-btn').forEach(b => b.textContent = dict[currentLang].installFont);
         previewText.placeholder = dict[currentLang].placeholder;
         searchFont.placeholder = dict[currentLang].searchPlaceholder;
         langToggle.textContent = currentLang === 'en' ? 'عربي' : 'English';
@@ -149,6 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
         allFontFiles = Array.from(e.target.files).filter(file => file.name.match(/\.(ttf|otf|woff|woff2)$/i));
         fontSafeNameMap.clear();
         fontFileNameMap.clear();
+        fontFileByFamily.clear();
         updateFileCountDisplay();
         applyFilters();
     });
@@ -168,6 +172,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             fontSafeNameMap.set(displayName, safeFontFamily); 
             fontFileNameMap.set(displayName, file.name); // حفظ الاسم الأصلي بالامتداد
+            fontFileByFamily.set(safeFontFamily, file);
             
             const fontUrl = URL.createObjectURL(file);
             createdObjectUrls.push(fontUrl); 
@@ -207,6 +212,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="card-actions">
                     <button class="fav-btn ${isFav}" onclick="toggleFavorite('${displayName}', this)" title="Favorite">⭐</button>
                     <button class="copy-btn" onclick="copyFontName('${originalFileName}', this)">${copyIcon} Copy</button>
+                    ${/\.(ttf|otf)$/i.test(originalFileName)
+                        ? `<button type="button" class="install-btn" data-family="${safeFontFamily}">${dict[currentLang].installFont}</button>`
+                        : `<span class="badge" title="${dict[currentLang].woffNote}">WOFF ✖</span>`}
                 </div>
             </div>
             <div class="preview-container" style="background-color: ${bgColorPicker.value};">
@@ -320,6 +328,179 @@ document.addEventListener('DOMContentLoaded', () => {
         favoriteFonts.clear();
         saveFavorites(); // حذف المفضلة من الذاكرة أيضاً
         updateFileCountDisplay(); updateSidebarList();
+    });
+
+    // ================= تثبيت الخطوط على الجهاز =================
+    // المتصفح لا يستطيع كتابة خطوط داخل النظام مباشرة، لذلك:
+    // 1) زر "تثبيت" على كل كارت: ينزّل الملف ويعرض خطوات التثبيت الخاصة بنظامك.
+    // 2) زر "تثبيت كل المفضلة": ينزّل ZIP فيه الخطوط + سكربت تثبيت تلقائي (Windows / macOS / Linux).
+    const tr = (en, ar) => currentLang === 'en' ? en : ar;
+    const installAllFavsBtn = document.getElementById('installAllFavsBtn');
+
+    function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    function detectPlatform() {
+        const ua = navigator.userAgent;
+        if (/android/i.test(ua)) return 'android';
+        if (/iphone|ipad|ipod/i.test(ua)) return 'ios';
+        if (/windows/i.test(ua)) return 'windows';
+        if (/mac/i.test(ua)) return 'mac';
+        return 'linux';
+    }
+
+    function showModal(title, lines) {
+        const old = document.querySelector('.modal-overlay');
+        if (old) old.remove();
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay';
+        const box = document.createElement('div');
+        box.className = 'modal-box';
+        box.setAttribute('role', 'dialog');
+        const h = document.createElement('h3'); h.textContent = title;
+        const ol = document.createElement('ol');
+        lines.forEach(l => { const li = document.createElement('li'); li.textContent = l; ol.appendChild(li); });
+        const ok = document.createElement('button');
+        ok.type = 'button'; ok.className = 'btn-primary'; ok.textContent = tr('Got it', 'تمام');
+        const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+        const onKey = (e) => { if (e.key === 'Escape') close(); };
+        ok.addEventListener('click', close);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+        document.addEventListener('keydown', onKey);
+        box.append(h, ol, ok);
+        overlay.appendChild(box);
+        document.body.appendChild(overlay);
+        ok.focus();
+    }
+
+    function showSingleFontHelp(fileName) {
+        const steps = {
+            windows: [tr('Open the downloaded file from your Downloads folder.', 'افتح الملف الذي تم تنزيله من مجلد التنزيلات.'),
+                      tr('Click "Install" at the top of the preview window (or right-click the file → Install).', 'اضغط زر "Install" أعلى نافذة المعاينة (أو كليك يمين على الملف ← Install).')],
+            mac: [tr('Double-click the downloaded file.', 'اضغط مرتين على الملف الذي تم تنزيله.'),
+                  tr('Click "Install Font" in the Font Book window.', 'اضغط "Install Font" في نافذة Font Book.')],
+            linux: [tr('Copy the file to ~/.local/share/fonts', 'انسخ الملف إلى ~/.local/share/fonts'),
+                    tr('Run: fc-cache -f (or open the file with your font manager).', 'نفّذ الأمر: fc-cache -f (أو افتح الملف ببرنامج إدارة الخطوط).')],
+            ios: [tr('Open the file from Files, tap Share and open it with a font-installer app (e.g. AnyFont).', 'افتح الملف من تطبيق Files ثم Share وافتحه بتطبيق تثبيت خطوط (مثل AnyFont).'),
+                  tr('Follow the app instructions to install the profile in Settings.', 'اتبع تعليمات التطبيق لتثبيت الخط من الإعدادات.')],
+            android: [tr('Android has no built-in font installer. Use a font-installer app or a launcher that supports custom fonts.', 'أندرويد لا يحتوي على مثبّت خطوط مدمج. استخدم تطبيق تثبيت خطوط أو لانشر يدعم الخطوط المخصصة.')]
+        };
+        showModal(tr('Font downloaded: ', 'تم تنزيل الخط: ') + fileName, steps[detectPlatform()]);
+    }
+
+    fontContainer.addEventListener('click', (e) => {
+        const btn = e.target.closest('.install-btn');
+        if (!btn) return;
+        const file = fontFileByFamily.get(btn.dataset.family);
+        if (!file) return;
+        triggerDownload(file, file.name);
+        showSingleFontHelp(file.name);
+    });
+
+    // ---------- ZIP بسيط (بدون ضغط) ----------
+    const crcTable = (() => {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+        return t;
+    })();
+    function crc32(buf) {
+        let c = 0xFFFFFFFF;
+        for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+        return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+    function buildZip(entries) { // entries: [{name, data: Uint8Array, mode?: 0o755}]
+        const enc = new TextEncoder();
+        const chunks = [], central = [];
+        let offset = 0;
+        const d = new Date();
+        const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+        const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+        entries.forEach(e => {
+            const name = enc.encode(e.name), crc = crc32(e.data), size = e.data.length;
+            const lh = new DataView(new ArrayBuffer(30));
+            lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+            lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+            lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true);
+            chunks.push(new Uint8Array(lh.buffer), name, e.data);
+            const ch = new DataView(new ArrayBuffer(46));
+            ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, e.mode ? 0x0314 : 20, true); ch.setUint16(6, 20, true);
+            ch.setUint16(8, 0x0800, true); ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true);
+            ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true);
+            ch.setUint16(28, name.length, true);
+            if (e.mode) ch.setUint32(38, ((0o100000 | e.mode) << 16) >>> 0, true);
+            ch.setUint32(42, offset, true);
+            central.push(new Uint8Array(ch.buffer), name);
+            offset += 30 + name.length + size;
+        });
+        const cdSize = central.reduce((n, c) => n + c.length, 0);
+        const end = new DataView(new ArrayBuffer(22));
+        end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+        end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+        return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+    }
+
+    // ---------- سكربتات التثبيت ----------
+    const PS1 = [
+        '$src  = Join-Path $PSScriptRoot "fonts"',
+        '$dest = Join-Path $env:LOCALAPPDATA "Microsoft\\Windows\\Fonts"',
+        '$reg  = "HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"',
+        'New-Item -ItemType Directory -Force -Path $dest | Out-Null',
+        'Add-Type -Name Gdi -Namespace Fontview -MemberDefinition \'[DllImport("gdi32.dll")] public static extern int AddFontResource(string f);\'',
+        '$count = 0',
+        'Get-ChildItem -Path $src -File | Where-Object { $_.Extension -match "^\\.(ttf|otf)$" } | ForEach-Object {',
+        '    $type = if ($_.Extension -ieq ".otf") { "OpenType" } else { "TrueType" }',
+        '    $target = Join-Path $dest $_.Name',
+        '    Copy-Item $_.FullName $target -Force',
+        '    New-ItemProperty -Path $reg -Name ($_.BaseName + " ($type)") -Value $target -PropertyType String -Force | Out-Null',
+        '    [Fontview.Gdi]::AddFontResource($target) | Out-Null',
+        '    $count++',
+        '}',
+        'Write-Host "Installed $count font(s) for the current user."'
+    ].join('\r\n');
+    const BAT = ['@echo off', 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Install-Fonts.ps1"', 'pause'].join('\r\n');
+    const SH = [
+        '#!/bin/bash',
+        'cd "$(dirname "$0")"',
+        'if [ "$(uname)" = "Darwin" ]; then D="$HOME/Library/Fonts"; else D="$HOME/.local/share/fonts"; fi',
+        'mkdir -p "$D"',
+        'find fonts -maxdepth 1 -type f \\( -iname "*.ttf" -o -iname "*.otf" \\) -exec cp {} "$D"/ \\;',
+        'command -v fc-cache >/dev/null 2>&1 && fc-cache -f',
+        'echo "Done. Fonts installed to $D"'
+    ].join('\n') + '\n';
+
+    installAllFavsBtn.addEventListener('click', async () => {
+        const byName = new Map(allFontFiles.map(f => [f.name.replace(/\.[^.]+$/, ''), f]));
+        const files = [];
+        let skipped = 0;
+        favoriteFonts.forEach(name => {
+            const f = byName.get(name);
+            if (f && /\.(ttf|otf)$/i.test(f.name)) files.push(f); else skipped++;
+        });
+        if (files.length === 0) {
+            showModal(tr('Nothing to install', 'لا يوجد ما يمكن تثبيته'), [tr('Select your fonts folder first, then mark TTF/OTF fonts as favorites.', 'اختر مجلد الخطوط أولاً ثم أضف خطوط TTF/OTF إلى المفضلة.')]);
+            return;
+        }
+        const enc = new TextEncoder();
+        const entries = [];
+        for (const f of files) entries.push({ name: 'fonts/' + f.name, data: new Uint8Array(await f.arrayBuffer()) });
+        entries.push({ name: 'Install-Fonts.ps1', data: enc.encode(PS1) });
+        entries.push({ name: 'Install-Windows.bat', data: enc.encode(BAT) });
+        entries.push({ name: 'install-mac-linux.sh', data: enc.encode(SH), mode: 0o755 });
+        triggerDownload(buildZip(entries), 'Fontview_Install.zip');
+
+        const lines = [
+            tr('Extract the ZIP file.', 'فك ضغط ملف ZIP.'),
+            tr('Windows: double-click Install-Windows.bat', 'ويندوز: اضغط مرتين على Install-Windows.bat'),
+            tr('macOS / Linux: open Terminal in the folder and run: bash install-mac-linux.sh', 'ماك / لينكس: افتح Terminal داخل المجلد ونفّذ: bash install-mac-linux.sh'),
+            tr('Restart open apps (Photoshop, Word...) to see the fonts.', 'أعد تشغيل البرامج المفتوحة (فوتوشوب، وورد...) لتظهر الخطوط.')
+        ];
+        if (skipped) lines.push(`${skipped} ${tr('favorite(s) skipped (not in the selected folder, or WOFF)', 'من المفضلة تم تخطيها (ليست في المجلد المختار أو WOFF)')}`);
+        showModal(`${files.length} ${tr('font(s) packed', 'خط في الحزمة')}`, lines);
     });
 
     window.copyFontName = function(name, btn) {

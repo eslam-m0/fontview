@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fontview-v2';
+const CACHE_NAME = 'fontview-v3';
 const urlsToCache = [
   './',
   './index.html',

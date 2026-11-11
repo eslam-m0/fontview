@@ -91,3 +91,11 @@ footer {
 .footer-logo { height: 25px; }
 .footer-msg { font-weight: bold; color: var(--accent-color); font-size: 0.9rem; margin: 0; }
 .footer-rights { font-size: 0.8rem; color: var(--text-secondary); margin: 0; }
+
+/* تثبيت الخطوط + النافذة المنبثقة */
+.install-btn { background-color: var(--accent-color); color: #fff; padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: bold; }
+.install-btn:hover { opacity: 0.85; }
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal-box { background-color: var(--panel-bg); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; max-width: 460px; width: 100%; box-shadow: var(--card-shadow); }
+.modal-box h3 { margin-bottom: 12px; word-break: break-word; }
+.modal-box ol { padding-inline-start: 20px; margin-bottom: 16px; line-height: 1.7; color: var(--text-secondary); }
